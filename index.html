@@ -1,147 +1,143 @@
 <!doctype html>
-<html>
+<html lang="en">
 
 <head>
-  <script type="text/javascript" src="https://code.jquery.com/jquery-2.1.4.min.js"></script>
-  <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-slider/7.1.0/bootstrap-slider.min.js"></script>
-  <link rel="stylesheet" type="text/css" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.6/css/bootstrap.min.css" />
-  <link rel="stylesheet" type="text/css" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-slider/7.1.0/css/bootstrap-slider.min.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#222222">
+  <title>Random Siteswaps</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
 </head>
 
-<body onload="update()">
+<body>
+  <main class="page">
+    <div class="layout">
+      <section class="column controls-column" aria-label="Generator controls">
+        <header class="title-block">
+          <h1>Random Siteswaps</h1>
+        </header>
 
-  <div class="container">
-    <div class="row">
-      <div class="col-md-6" id="io">
-        <h1>Random Siteswaps</h1>
-        <div>
-          Siteswap Length: <input type="text" id="length" onchange="update()"><br>
-          Number of Objects: <input type="text" id="num_balls" onchange="update()"><br>
-          Max Multiplex at once: <input type="text" id="max_multiplicity" onchange="update()"><br>
-          Max Throw (experimental): <input type="text" id="max_throw" onchange="update()"><br>
-          Min Throw (experimental): <input type="text" id="min_throw" onchange="update()"><br>
+        <div class="output-box" id="output-box">
+          <output id="siteswap_out" aria-live="polite"></output>
         </div>
 
-        <hr/>
-        <div>
-          <input type="radio" id="async" name="is_sync" value="async" onclick="update()" checked>
-          <label for="async">Async</label>
-        </div>
-        <div>
-          <input type="radio" id="sync" name="is_sync" value="sync" onclick="update()" checked>
-          <label for="sync">Sync</label>
-        </div>
-        <hr>
-
-        <button onclick="update()" type="button">Another one</button>
-        <hr>
-
-        <p style="font-size:30px" id="siteswap_out"></p>
-      </div>
-
-      <div class="col-md-6" id="animation">
-        <canvas id="canvas" width=350px height=600px></canvas>
-        <div> Animation speed </div>
-        <input id="animation_speed" type="text" data-slider-min="1" data-slider-max="40" data-slider-step="1" data-slider-value="10" /></input>
-        <hr/>
-        <div>
-          <input type="radio" id="random_colors" name="colors" value="random_colors" onclick="recolorRandomly()" checked>
-          <label for="random_colors">Random Colors</label>
-        </div>
-        <div>
-          <input type="radio" id="color_by_orbit" name="colors" value="color_by_orbit" onclick="recolorByOrbit()" checked>
-          <label for="color_by_orbit">Color by Orbit</label>
+        <div class="alert-error" id="error" role="alert" hidden>
+          <span id="error-text"></span>
         </div>
 
-      </div>
+        <div class="action-row">
+          <button type="button" class="btn" id="prev" disabled title="Previous generated pattern">&larr; Prev</button>
+          <button type="button" class="btn" id="another" title="Generate another pattern (Space)">Another one</button>
+          <button type="button" class="btn" id="copy">Copy</button>
+          <a class="btn btn-link" id="open-suggest" href="https://joshmermelstein.com/juggle-suggest2/" target="_blank" rel="noopener noreferrer" title="Inspect orbits and transitions in Juggle Suggest 2">Open in Suggest &rarr;</a>
+        </div>
+
+        <div class="control-section">
+          <div class="control-row">
+            <label class="control-label" for="length">Siteswap length</label>
+            <input type="number" class="param-input" id="length" min="1" max="30" step="1">
+          </div>
+          <div class="control-row">
+            <label class="control-label" for="num_balls">Number of objects</label>
+            <input type="number" class="param-input" id="num_balls" min="1" max="35" step="1">
+          </div>
+          <div class="control-row">
+            <label class="control-label" for="max_multiplicity">Max multiplex at once</label>
+            <input type="number" class="param-input" id="max_multiplicity" min="1" max="10" step="1">
+          </div>
+          <div class="control-row">
+            <label class="control-label" for="min_throw">Min throw (optional)</label>
+            <input type="text" class="param-input" id="min_throw" placeholder="any" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="control-row">
+            <label class="control-label" for="max_throw">Max throw (optional)</label>
+            <input type="text" class="param-input" id="max_throw" placeholder="any" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="control-section">
+          <div class="control-row">
+            <span class="control-label">Mode</span>
+            <fieldset class="toggle-group" id="mode-toggle">
+              <legend class="sr-only">Siteswap mode</legend>
+              <label class="toggle-option">
+                <input type="radio" name="mode" id="async" value="async">
+                <span>Async</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="mode" id="sync" value="sync" checked>
+                <span>Sync</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="mode" id="mixed" value="mixed">
+                <span>Mixed</span>
+              </label>
+            </fieldset>
+          </div>
+
+          <div class="control-row">
+            <span class="control-label">State</span>
+            <fieldset class="toggle-group" id="state-toggle">
+              <legend class="sr-only">State filter</legend>
+              <label class="toggle-option">
+                <input type="radio" name="state" id="state_any" value="any" checked>
+                <span>Any</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="state" id="state_ground" value="ground">
+                <span>Ground</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="state" id="state_excited" value="excited">
+                <span>Excited</span>
+              </label>
+            </fieldset>
+          </div>
+
+          <div class="control-row">
+            <span class="control-label">Colors</span>
+            <fieldset class="toggle-group" id="color-toggle">
+              <legend class="sr-only">Ball coloring</legend>
+              <label class="toggle-option">
+                <input type="radio" name="colors" id="color_by_orbit" value="color_by_orbit" checked>
+                <span>By orbit</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="colors" id="random_colors" value="random_colors">
+                <span>Random</span>
+              </label>
+            </fieldset>
+          </div>
+        </div>
+
+        <div class="control-section">
+          <div class="slider-control">
+            <label for="animation_speed">
+              <span class="control-label">Speed</span>
+              <span id="speed-value" class="speed-value">10</span>
+            </label>
+            <input id="animation_speed" type="range" min="1" max="40" step="1" value="10">
+          </div>
+        </div>
+      </section>
+
+      <section class="column animator-column" aria-label="Siteswap animator">
+        <canvas id="canvas" width="350" height="600"></canvas>
+      </section>
     </div>
-  </div>
+  </main>
 
+  <footer class="site-footer">
+    By <a href="https://joshmermelstein.com/" target="_blank" rel="noopener noreferrer">Josh Mermelstein</a>
+    &middot;
+    <a href="https://github.com/JoshMermel/random-siteswap" target="_blank" rel="noopener noreferrer">Source</a>
+    &middot;
+    Also try <a href="https://joshmermelstein.com/juggle-suggest2/" target="_blank" rel="noopener noreferrer">Juggle Suggest 2</a>
+  </footer>
 
+  <script type="module" src="app.js"></script>
 </body>
 
-<script src="random.js"></script>
-<script src="constraints.js"></script>
-<script src="anim.js"></script>
-<script>
-window.onload = function() {
-  $("#animation_speed").slider({
-    value: 10
-  });
-  $("#animation_speed").on("change", function(slideEvt) {
-    pace = slideEvt.value.newValue / 160;
-  });
-  document.getElementById("length").value = randInt(2,5);
-  document.getElementById("num_balls").value = randInt(4,7);
-  document.getElementById("max_multiplicity").value = randInt(1,3);
-  // TODO(jmerm): consider initializing min/max throws here so people learn how
-  // those work?
-  update();
-  StartAnimation();
-}
-function update(attempts) {
-  if (attempts === undefined) {
-    attempts = 0;
-  }
-  let length = +document.getElementById("length").value;
-  let num_balls = +document.getElementById("num_balls").value;
-  let max_multiplicity = +document.getElementById("max_multiplicity").value;
-  let is_sync = (document.querySelector('input[name="is_sync"]:checked').value === "sync");
-  let color_by_orbit = (document.querySelector('input[name="colors"]:checked').value === "color_by_orbit");
-  let max_throw = parseConstraint(document.getElementById("max_throw").value);
-  let min_throw = parseConstraint(document.getElementById("min_throw").value);
-
-  if (length < 1) {
-    document.getElementById("siteswap_out").innerHTML = "Length must be 1 or more";
-  } else if (num_balls < 1) {
-    document.getElementById("siteswap_out").innerHTML = "Number of objects must be 1 or more";
-  } else if (max_multiplicity < 1) {
-    document.getElementById("siteswap_out").innerHTML = "Max multiplicity must be 1 or more";
-  } else if (max_throw !== "" && max_throw < num_balls) {
-    document.getElementById("siteswap_out").innerHTML = "Max throw must be larger than the number of balls";
-  } else if (min_throw !== "" && min_throw > num_balls) {
-    document.getElementById("siteswap_out").innerHTML = "Min throw must be smaller than the number of balls";
-  } else if (max_throw === "Parse Error") {
-    document.getElementById("siteswap_out").innerHTML = "Failed to parse min throw";
-  } else if (min_throw === "Parse Error") {
-    document.getElementById("siteswap_out").innerHTML = "Failed to parse max throw";
-  } else {
-    
-    let siteswap = randomSiteswap(length, num_balls, max_multiplicity, is_sync);
-    
-    // apply min and max
-    if (max_throw !== "" && max_throw >= num_balls) {
-      applyMax(siteswap, max_throw, is_sync);
-      if (!maxConstraintSatisfied(siteswap, max_throw, is_sync) && attempts < 1000) {
-        update(attempts + 1);
-        return;
-      }
-    }
-    if (min_throw !== "" && min_throw <= num_balls) {
-      applyMin(siteswap, min_throw, is_sync);
-      if (!minConstraintSatisfied(siteswap, min_throw, is_sync) && attempts < 1000) {
-        update(attempts + 1);
-        return;
-      }
-    }
-
-
-    let siteswap_str = "";
-    if (is_sync) {
-      siteswap_str = printSyncSiteswap(siteswap);
-    } else {
-      siteswap_str = printAsyncSiteswap(siteswap);
-    }
-
-    if (siteswap_str == document.getElementById("siteswap_out").innerHTML && attempts < 1000) {
-      update(attempts + 1);
-      return;
-    }
-
-    document.getElementById("siteswap_out").innerHTML = siteswap_str;
-    setSiteswap(siteswap, color_by_orbit, is_sync);
-    StartAnimation();
-  }
-}
-</script>
 </html>
