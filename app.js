@@ -2,7 +2,8 @@ import { randInt, randomMhn } from './random.js';
 import { formatMhnPattern } from './mhn.js';
 import {
   isGroundStateMhn,
-  canonicalizeGroundMhn,
+  findGroundStateBeat,
+  rotateMhn,
   randomGroundMhn,
 } from './state.js';
 import {
@@ -213,10 +214,15 @@ function generateAndRender() {
     }
 
     if (stateFilter === 'ground') {
-      if (!isGroundStateMhn(mhn, numBalls)) {
-        continue;
+      if (hasConstraints) {
+        const groundBeat = findGroundStateBeat(mhn, numBalls);
+        if (groundBeat === -1) {
+          continue;
+        }
+        if (groundBeat > 0) {
+          mhn = rotateMhn(mhn, groundBeat);
+        }
       }
-      mhn = canonicalizeGroundMhn(mhn, numBalls);
     } else if (stateFilter === 'excited') {
       if (isGroundStateMhn(mhn, numBalls)) {
         continue;

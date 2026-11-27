@@ -1,7 +1,3 @@
-export function arraysum(arr) {
-  return arr.reduce((a, b) => a + b, 0);
-}
-
 // Always returns a non-negative modulo result in [0, m).
 export function mod(n, m) {
   return ((n % m) + m) % m;
