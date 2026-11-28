@@ -21,6 +21,7 @@ import {
 
 const MAX_ATTEMPTS = 400;
 const MAX_HISTORY = 50;
+const MAX_VALID_THROW = 35;
 const SUGGEST_BASE_URL = 'https://joshmermelstein.com/juggle-suggest2/';
 
 const history = [];
@@ -153,8 +154,19 @@ function validateInputs() {
   if (minThrow !== null && minThrow < 0) {
     return { error: 'Min throw must be 0 or more.' };
   }
-  if (maxThrow !== null && maxThrow < numBalls) {
-    return { error: 'Max throw must be at least the number of objects.' };
+  if (minThrow !== null && minThrow > MAX_VALID_THROW) {
+    return { error: "Min throw must be at most 35 ('z')." };
+  }
+  if (maxThrow !== null && maxThrow > MAX_VALID_THROW) {
+    return { error: "Max throw must be at most 35 ('z')." };
+  }
+  const maxPossibleBalls = maxThrow !== null
+    ? maxThrow * maxMultiplicity * (mode === 'mixed' ? 2 : 1)
+    : Infinity;
+  if (maxThrow !== null && maxPossibleBalls < numBalls) {
+    return {
+      error: `Max throw (${maxThrow}) is too small for ${numBalls} objects with max multiplex ${maxMultiplicity}.`,
+    };
   }
   if (minThrow !== null && minThrow > numBalls) {
     return { error: 'Min throw must be at most the number of objects.' };
@@ -190,7 +202,8 @@ function generateAndRender() {
 
   const { length, numBalls, maxMultiplicity, minThrow, maxThrow, mode, stateFilter } = params;
   const allowZero = minThrow === null || minThrow === 0;
-  const hasConstraints = minThrow !== null || maxThrow !== null;
+  const effectiveMaxThrow = maxThrow !== null ? Math.min(maxThrow, MAX_VALID_THROW) : MAX_VALID_THROW;
+  const hasUserConstraints = minThrow !== null || maxThrow !== null;
 
   let chosenMhn = null;
   let chosenStr = '';
@@ -199,22 +212,23 @@ function generateAndRender() {
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     let mhn = stateFilter === 'ground'
-      ? randomGroundMhn(length, numBalls, maxMultiplicity, mode, { allowZero })
+      ? randomGroundMhn(length, numBalls, maxMultiplicity, mode, { allowZero, maxThrow: effectiveMaxThrow })
       : randomMhn(length, numBalls, maxMultiplicity, mode, { allowZero });
 
     if (!mhn) {
       continue;
     }
 
-    if (hasConstraints) {
-      applyThrowConstraints(mhn, minThrow, maxThrow);
-      if (!constraintsSatisfied(mhn, minThrow, maxThrow)) {
+    const needsSwap = hasUserConstraints || !constraintsSatisfied(mhn, null, effectiveMaxThrow);
+    if (needsSwap) {
+      applyThrowConstraints(mhn, minThrow, effectiveMaxThrow);
+      if (!constraintsSatisfied(mhn, minThrow, effectiveMaxThrow)) {
         continue;
       }
     }
 
     if (stateFilter === 'ground') {
-      if (hasConstraints) {
+      if (needsSwap) {
         const groundBeat = findGroundStateBeat(mhn, numBalls);
         if (groundBeat === -1) {
           continue;
@@ -268,8 +282,29 @@ function initApp() {
   document.getElementById('num_balls').value = String(randInt(4, 7));
   document.getElementById('max_multiplicity').value = String(randInt(1, 3));
 
+  let pointerDownOnAnother = false;
+  let generatedDuringAnotherClick = false;
+  const anotherBtn = document.getElementById('another');
+
+  anotherBtn.addEventListener('pointerdown', () => {
+    pointerDownOnAnother = true;
+    generatedDuringAnotherClick = false;
+  });
+  window.addEventListener('pointerup', () => {
+    pointerDownOnAnother = false;
+  });
+  window.addEventListener('pointercancel', () => {
+    pointerDownOnAnother = false;
+    generatedDuringAnotherClick = false;
+  });
+
   for (const id of ['length', 'num_balls', 'max_multiplicity', 'min_throw', 'max_throw']) {
-    document.getElementById(id).addEventListener('change', generateAndRender);
+    document.getElementById(id).addEventListener('change', () => {
+      if (pointerDownOnAnother) {
+        generatedDuringAnotherClick = true;
+      }
+      generateAndRender();
+    });
   }
 
   for (const radio of document.querySelectorAll('input[name="mode"], input[name="state"]')) {
@@ -287,16 +322,27 @@ function initApp() {
   }
 
   document.getElementById('prev').addEventListener('click', goPrev);
-  document.getElementById('another').addEventListener('click', generateAndRender);
+  anotherBtn.addEventListener('click', () => {
+    pointerDownOnAnother = false;
+    if (generatedDuringAnotherClick) {
+      generatedDuringAnotherClick = false;
+      return;
+    }
+    generateAndRender();
+  });
   document.getElementById('copy').addEventListener('click', copyCurrentPattern);
 
-  // Spacebar shortcut for "Another one" when not focused inside an interactive control.
+  // Spacebar shortcut for "Another one" unless typing in a text/number field.
   document.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || e.metaKey || e.ctrlKey || e.altKey) {
       return;
     }
-    const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A') {
+    const active = document.activeElement;
+    const tag = active?.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable) {
+      return;
+    }
+    if (tag === 'INPUT' && active.type !== 'radio' && active.type !== 'checkbox' && active.type !== 'range') {
       return;
     }
     e.preventDefault();

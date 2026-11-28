@@ -149,6 +149,41 @@ describe('state.js ground & excited state generation', () => {
 
     // Odd-length mixed with numBalls > length has no non-* ground-state pattern
     assert.equal(randomGroundMhn(3, 5, 2, 'mixed'), null);
+
+    // Throws in ground-state generation must never exceed 'z' (35)
+    for (let trial = 0; trial < 30; trial++) {
+      const tall = randomGroundMhn(20, 20, 2, 'async');
+      if (!tall) continue;
+      const formatted = formatMhnPattern(tall);
+      assert.ok(!formatted.includes('{'), `Ground pattern emitted throw > 35: ${formatted}`);
+      assert.equal(constraintsSatisfied(tall, null, 35), true);
+    }
+  });
+
+  it('formats 1-hand length-1 mixed patterns as sync ! pairs so they never misparse as alternating async', () => {
+    const oneHandFour = {
+      cells: [[[]], [[{ value: 4, crosses: false }]]],
+      period: 1,
+      mode: 'mixed',
+      isVanillaAsync: false,
+      switchRepeat: false,
+    };
+    assert.equal(formatMhnPattern(oneHandFour), '(0,4)!');
+
+    const oneHandThreeX = {
+      cells: [[[]], [[{ value: 3, crosses: true }]]],
+      period: 1,
+      mode: 'mixed',
+      isVanillaAsync: false,
+      switchRepeat: false,
+    };
+    assert.equal(formatMhnPattern(oneHandThreeX), '3x');
+
+    for (let trial = 0; trial < 200; trial++) {
+      const mhn = randomMhn(1, 4, 1, 'mixed');
+      const str = formatMhnPattern(mhn);
+      assert.notEqual(str, '4', 'Length-1 mixed pattern must not print as bare alternating async "4"');
+    }
   });
 
   it('rotates ground-state patterns to canonical beat 0 cleanly', () => {

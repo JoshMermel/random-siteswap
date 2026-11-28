@@ -133,8 +133,9 @@ export function canonicalizeGroundMhn(mhn, balls) {
 // Constructively generates a valid ground-state MHN pattern of exact length & ball count
 // via a closed random walk starting and ending in ground state.
 // Returns `null` if no ground-state pattern exists for the given parameters.
-export function randomGroundMhn(length, numBalls, maxMultiplicity, mode, { allowZero = true } = {}) {
+export function randomGroundMhn(length, numBalls, maxMultiplicity, mode, { allowZero = true, maxThrow = 35 } = {}) {
   const P = mode === 'sync' ? length * 2 : length;
+  const maxAllowedThrow = maxThrow !== null && maxThrow !== undefined ? Math.min(maxThrow, 35) : 35;
 
   // Mathematical impossibility check:
   // Without '*', a mixed pattern of odd period P with numBalls > P cannot preserve the
@@ -188,6 +189,9 @@ export function randomGroundMhn(length, numBalls, maxMultiplicity, mode, { allow
 
         for (let targetBeat = t + minStep; targetBeat < P + endLen; targetBeat += step) {
           const d = targetBeat - t;
+          if (d > maxAllowedThrow) {
+            break;
+          }
           if (targetBeat < P) {
             const handsToTry = mode === 'async'
               ? [(targetBeat % 2 === 0) ? RIGHT : LEFT]

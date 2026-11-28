@@ -184,46 +184,72 @@ export function formatMhnPattern(mhn) {
   }
 
   // Mixed sync/async mode (JugglingLab default: beat 0 async = RIGHT, leftOnEven = false).
-  let out = '';
-  let leftOnEven = false;
-  let canAttachX = false;
+  const formatMixedBody = (forceSyncBeat = -1) => {
+    let out = '';
+    let leftOnEven = false;
+    let canAttachX = false;
+    let hasMixedToken = false;
 
-  const beatHasThrow = (beat) => (
-    beat >= 0 && beat < P &&
-    (mhn.cells[LEFT][beat].some(x => x.value > 0) || mhn.cells[RIGHT][beat].some(x => x.value > 0))
-  );
+    const beatHasThrow = (beat) => (
+      beat >= 0 && beat < P &&
+      (mhn.cells[LEFT][beat].some(x => x.value > 0) || mhn.cells[RIGHT][beat].some(x => x.value > 0))
+    );
 
-  for (let t = 0; t < P; ) {
-    const L = mhn.cells[LEFT][t].filter(x => x.value > 0);
-    const R = mhn.cells[RIGHT][t].filter(x => x.value > 0);
+    for (let t = 0; t < P; ) {
+      const L = mhn.cells[LEFT][t].filter(x => x.value > 0);
+      const R = mhn.cells[RIGHT][t].filter(x => x.value > 0);
 
-    if (L.length > 0 && R.length > 0) {
-      const nextOccupied = (t + 1 >= P) || beatHasThrow(t + 1);
-      out += `(${formatMhnBeat(L)},${formatMhnBeat(R)})` + (nextOccupied ? '!' : '');
-      canAttachX = false;
-      t += nextOccupied ? 1 : 2;
-    } else if (L.length === 0 && R.length === 0) {
-      out += '0';
-      canAttachX = true;
-      t += 1;
-    } else {
-      const h = L.length > 0 ? LEFT : RIGHT;
-      const throws = h === LEFT ? L : R;
-      const expectedHand = ((t % 2 === 0) === leftOnEven) ? LEFT : RIGHT;
-      if (h !== expectedHand) {
-        out += (h === LEFT ? 'L' : 'R');
-        leftOnEven = (t % 2 === 0) ? (h === LEFT) : (h !== LEFT);
+      if ((L.length > 0 && R.length > 0) || t === forceSyncBeat) {
+        const nextOccupied = (t + 1 >= P) || beatHasThrow(t + 1);
+        out += `(${formatMhnBeat(L)},${formatMhnBeat(R)})` + (nextOccupied ? '!' : '');
+        hasMixedToken = true;
         canAttachX = false;
+        t += nextOccupied ? 1 : 2;
+      } else if (L.length === 0 && R.length === 0) {
+        out += '0';
+        canAttachX = true;
+        t += 1;
+      } else {
+        const h = L.length > 0 ? LEFT : RIGHT;
+        const throws = h === LEFT ? L : R;
+        const expectedHand = ((t % 2 === 0) === leftOnEven) ? LEFT : RIGHT;
+        if (h !== expectedHand) {
+          out += (h === LEFT ? 'L' : 'R');
+          leftOnEven = (t % 2 === 0) ? (h === LEFT) : (h !== LEFT);
+          if (t > 0) {
+            hasMixedToken = true;
+          }
+          canAttachX = false;
+        }
+        if (throws.some(thr => thr.crosses)) {
+          hasMixedToken = true;
+        }
+        const text = formatMhnBeat(throws);
+        if (canAttachX && text.startsWith('x')) {
+          out += ' ';
+        }
+        out += text;
+        canAttachX = throws.length === 1 && !throws[0].crosses && throws[0].value <= 35;
+        t += 1;
       }
-      const text = formatMhnBeat(throws);
-      if (canAttachX && text.startsWith('x')) {
-        out += ' ';
-      }
-      out += text;
-      canAttachX = throws.length === 1 && !throws[0].crosses && throws[0].value <= 35;
-      t += 1;
     }
+
+    return { out, hasMixedToken };
+  };
+
+  const firstPass = formatMixedBody(-1);
+  // Odd-period mixed patterns with no sync/crossing/mid-pattern hand tokens would be parsed
+  // as vanilla async with implicit switch-repeat (e.g. "4" instead of 1-hand "(0,4)!").
+  if (P % 2 === 1 && !firstPass.hasMixedToken) {
+    let firstOccupied = 0;
+    for (let t = 0; t < P; t++) {
+      if (mhn.cells[LEFT][t].some(x => x.value > 0) || mhn.cells[RIGHT][t].some(x => x.value > 0)) {
+        firstOccupied = t;
+        break;
+      }
+    }
+    return formatMixedBody(firstOccupied).out;
   }
 
-  return out;
+  return firstPass.out;
 }
