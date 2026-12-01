@@ -7,11 +7,15 @@ export const DWELL = 0.5;
 export const DWELL_DISTANCE = 4;
 const MAX_HOLD = 0.4;
 
+function isHeldTwo(thr) {
+  return thr.value === 2 && !thr.crosses;
+}
+
 function maxHoldForMhnBeat(throws) {
   const counts = new Map();
   let maxCount = 0;
   for (const thr of throws) {
-    if (thr.value === 0) {
+    if (thr.value === 0 || isHeldTwo(thr)) {
       continue;
     }
     const key = `${thr.value}:${thr.crosses ? 1 : 0}`;
@@ -32,6 +36,7 @@ export function buildHandScheduleFromMhn(mhn) {
   const expanded = expandMhn(mhn);
   const P = expanded.period;
   const maxLand = [new Array(P).fill(0), new Array(P).fill(0)];
+  const hasAirLanding = [new Array(P).fill(false), new Array(P).fill(false)];
 
   for (let h = 0; h < 2; h++) {
     for (let t = 0; t < P; t++) {
@@ -42,6 +47,9 @@ export function buildHandScheduleFromMhn(mhn) {
         const dh = destHandForThrow(h, thr.value, thr.crosses);
         const dt = mod(t + thr.value, P);
         maxLand[dh][dt] = Math.max(maxLand[dh][dt], thr.value);
+        if (!isHeldTwo(thr)) {
+          hasAirLanding[dh][dt] = true;
+        }
       }
     }
   }
@@ -49,14 +57,16 @@ export function buildHandScheduleFromMhn(mhn) {
   const left = [];
   const right = [];
   for (let t = 0; t < P; t++) {
-    if (expanded.cells[LEFT][t].some(thr => thr.value > 0)) {
+    const leftAirOut = expanded.cells[LEFT][t].some(thr => thr.value > 0 && !isHeldTwo(thr));
+    if (leftAirOut || hasAirLanding[LEFT][t]) {
       left.push({
         time: t,
         maxLanding: maxLand[LEFT][t],
         maxHold: maxHoldForMhnBeat(expanded.cells[LEFT][t]),
       });
     }
-    if (expanded.cells[RIGHT][t].some(thr => thr.value > 0)) {
+    const rightAirOut = expanded.cells[RIGHT][t].some(thr => thr.value > 0 && !isHeldTwo(thr));
+    if (rightAirOut || hasAirLanding[RIGHT][t]) {
       right.push({
         time: t,
         maxLanding: maxLand[RIGHT][t],

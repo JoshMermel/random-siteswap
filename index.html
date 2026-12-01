@@ -5,8 +5,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#222222">
+  <meta name="description" content="Generate and animate random async, sync, and mixed siteswap juggling patterns with custom throw constraints and ground/excited state filters.">
+  <meta property="og:title" content="Random Siteswaps">
+  <meta property="og:description" content="Generate random async, sync, and mixed juggling siteswaps with multiplexes, min/max throw limits, and a 3D-IK juggler animator.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://joshmermelstein.com/random-siteswap/">
+  <meta property="og:image" content="https://joshmermelstein.com/random-siteswap/screenshot.png">
   <title>Random Siteswaps</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -14,7 +21,7 @@
 <body>
   <main class="page">
     <div class="layout">
-      <section class="column controls-column" aria-label="Generator controls">
+      <section class="column top-controls" aria-label="Generated siteswap">
         <header class="title-block">
           <h1>Random Siteswaps</h1>
         </header>
@@ -29,14 +36,21 @@
 
         <div class="action-row">
           <button type="button" class="btn" id="prev" disabled title="Previous generated pattern">&larr; Prev</button>
+          <button type="button" class="btn" id="next" disabled title="Next generated pattern">Next &rarr;</button>
           <button type="button" class="btn" id="another" title="Generate another pattern (Space)">Another one</button>
           <button type="button" class="btn" id="copy">Copy</button>
           <a class="btn btn-link" id="open-suggest" href="https://joshmermelstein.com/juggle-suggest2/" target="_blank" rel="noopener noreferrer" title="Inspect orbits and transitions in Juggle Suggest 2">Open in Suggest &rarr;</a>
         </div>
+      </section>
 
+      <section class="column animator-column" aria-label="Siteswap animator">
+        <canvas id="canvas" width="350" height="600"></canvas>
+      </section>
+
+      <section class="column settings-column" aria-label="Generator settings">
         <div class="control-section">
           <div class="control-row">
-            <label class="control-label" for="length">Siteswap length</label>
+            <label class="control-label" for="length" id="length-label">Siteswap length (pairs)</label>
             <input type="number" class="param-input" id="length" min="1" max="30" step="1">
           </div>
           <div class="control-row">
@@ -106,7 +120,7 @@
               </label>
               <label class="toggle-option">
                 <input type="radio" name="colors" id="random_colors" value="random_colors">
-                <span>Random</span>
+                <span>Per ball</span>
               </label>
             </fieldset>
           </div>
@@ -121,10 +135,6 @@
             <input id="animation_speed" type="range" min="1" max="40" step="1" value="10">
           </div>
         </div>
-      </section>
-
-      <section class="column animator-column" aria-label="Siteswap animator">
-        <canvas id="canvas" width="350" height="600"></canvas>
       </section>
     </div>
   </main>

@@ -1,16 +1,5 @@
-import { randInt, randomMhn } from './random.js';
-import { formatMhnPattern } from './mhn.js';
-import {
-  isGroundStateMhn,
-  findGroundStateBeat,
-  rotateMhn,
-  randomGroundMhn,
-} from './state.js';
-import {
-  parseConstraint,
-  applyThrowConstraints,
-  constraintsSatisfied,
-} from './constraints.js';
+import { randInt } from './random.js';
+import { validateParams, generatePattern } from './generator.js';
 import {
   startAnimation,
   setMhn,
@@ -19,23 +8,14 @@ import {
   setPace,
 } from './anim.js';
 
-const MAX_ATTEMPTS = 400;
 const MAX_HISTORY = 50;
-const MAX_VALID_THROW = 35;
+const SETTINGS_STORAGE_KEY = 'random-siteswap:settings:v1';
 const SUGGEST_BASE_URL = 'https://joshmermelstein.com/juggle-suggest2/';
 
 const history = [];
 let historyIndex = -1;
 let lastPattern = '';
 let copyResetTimer = null;
-
-function parsePositiveInt(raw) {
-  const str = String(raw ?? '').trim();
-  if (!/^\d+$/.test(str)) {
-    return Number.NaN;
-  }
-  return parseInt(str, 10);
-}
 
 function showError(message) {
   const box = document.getElementById('error');
@@ -47,10 +27,69 @@ function hideError() {
   document.getElementById('error').hidden = true;
 }
 
-function updatePrevButton() {
+function updateHistoryButtons() {
   const prevBtn = document.getElementById('prev');
+  const nextBtn = document.getElementById('next');
   if (prevBtn) {
     prevBtn.disabled = historyIndex <= 0;
+  }
+  if (nextBtn) {
+    nextBtn.disabled = historyIndex < 0 || historyIndex >= history.length - 1;
+  }
+}
+
+function updateLengthLabel() {
+  const label = document.getElementById('length-label');
+  const mode = document.querySelector('input[name="mode"]:checked')?.value;
+  if (label) {
+    label.textContent = mode === 'sync' ? 'Siteswap length (pairs)' : 'Siteswap length (beats)';
+  }
+}
+
+function saveSettings() {
+  try {
+    const payload = {
+      length: document.getElementById('length').value,
+      numBalls: document.getElementById('num_balls').value,
+      maxMultiplicity: document.getElementById('max_multiplicity').value,
+      minThrow: document.getElementById('min_throw').value,
+      maxThrow: document.getElementById('max_throw').value,
+      mode: document.querySelector('input[name="mode"]:checked')?.value || 'sync',
+      state: document.querySelector('input[name="state"]:checked')?.value || 'any',
+      colors: document.querySelector('input[name="colors"]:checked')?.value || 'color_by_orbit',
+      speed: document.getElementById('animation_speed').value,
+    };
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or restricted-origin errors.
+  }
+}
+
+function loadSettings() {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) {
+      return false;
+    }
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') {
+      return false;
+    }
+    if (saved.length !== undefined) document.getElementById('length').value = String(saved.length);
+    if (saved.numBalls !== undefined) document.getElementById('num_balls').value = String(saved.numBalls);
+    if (saved.maxMultiplicity !== undefined) document.getElementById('max_multiplicity').value = String(saved.maxMultiplicity);
+    if (saved.minThrow !== undefined) document.getElementById('min_throw').value = String(saved.minThrow);
+    if (saved.maxThrow !== undefined) document.getElementById('max_throw').value = String(saved.maxThrow);
+    const modeRadio = document.querySelector(`input[name="mode"][value="${saved.mode}"]`);
+    if (modeRadio) modeRadio.checked = true;
+    const stateRadio = document.querySelector(`input[name="state"][value="${saved.state}"]`);
+    if (stateRadio) stateRadio.checked = true;
+    const colorRadio = document.querySelector(`input[name="colors"][value="${saved.colors}"]`);
+    if (colorRadio) colorRadio.checked = true;
+    if (saved.speed !== undefined) document.getElementById('animation_speed').value = String(saved.speed);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -69,11 +108,10 @@ function displayPattern(mhn, str) {
 
   const colorByOrbit = document.getElementById('color_by_orbit').checked;
   setMhn(mhn, colorByOrbit);
-  updatePrevButton();
+  updateHistoryButtons();
 }
 
 function pushHistory(mhn, str) {
-  // If user stepped back via Prev and then generates a new pattern, trim forward branch.
   if (historyIndex < history.length - 1) {
     history.length = historyIndex + 1;
   }
@@ -82,7 +120,7 @@ function pushHistory(mhn, str) {
     history.shift();
   }
   historyIndex = history.length - 1;
-  updatePrevButton();
+  updateHistoryButtons();
 }
 
 function goPrev() {
@@ -94,30 +132,51 @@ function goPrev() {
   displayPattern(entry.mhn, entry.str);
 }
 
+function goNext() {
+  if (historyIndex < 0 || historyIndex >= history.length - 1) {
+    return;
+  }
+  historyIndex += 1;
+  const entry = history[historyIndex];
+  displayPattern(entry.mhn, entry.str);
+}
+
+function fallbackCopy(text) {
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.setAttribute('readonly', '');
+  el.style.position = 'absolute';
+  el.style.left = '-9999px';
+  document.body.appendChild(el);
+  el.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(el);
+  return ok;
+}
+
 async function copyCurrentPattern() {
   if (!lastPattern) {
     return;
   }
+  let copied = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(lastPattern);
+      copied = true;
     } else {
-      const el = document.createElement('textarea');
-      el.value = lastPattern;
-      el.setAttribute('readonly', '');
-      el.style.position = 'absolute';
-      el.style.left = '-9999px';
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand('copy');
-      document.body.removeChild(el);
+      copied = fallbackCopy(lastPattern);
     }
   } catch {
-    // Ignore clipboard errors in restricted contexts.
+    copied = fallbackCopy(lastPattern);
   }
 
   const btn = document.getElementById('copy');
-  btn.textContent = 'Copied!';
+  btn.textContent = copied ? 'Copied!' : 'Copy failed';
   if (copyResetTimer !== null) {
     clearTimeout(copyResetTimer);
   }
@@ -127,160 +186,43 @@ async function copyCurrentPattern() {
   }, 1500);
 }
 
-function validateInputs() {
-  const length = parsePositiveInt(document.getElementById('length').value);
-  const numBalls = parsePositiveInt(document.getElementById('num_balls').value);
-  const maxMultiplicity = parsePositiveInt(document.getElementById('max_multiplicity').value);
-  const minThrow = parseConstraint(document.getElementById('min_throw').value);
-  const maxThrow = parseConstraint(document.getElementById('max_throw').value);
-  const mode = document.querySelector('input[name="mode"]:checked').value;
-  const stateFilter = document.querySelector('input[name="state"]:checked').value;
-
-  if (!Number.isInteger(length) || length < 1 || length > 30) {
-    return { error: 'Siteswap length must be a whole number from 1 to 30.' };
-  }
-  if (!Number.isInteger(numBalls) || numBalls < 1 || numBalls > 35) {
-    return { error: 'Number of objects must be a whole number from 1 to 35.' };
-  }
-  if (!Number.isInteger(maxMultiplicity) || maxMultiplicity < 1 || maxMultiplicity > 10) {
-    return { error: 'Max multiplex must be a whole number from 1 to 10.' };
-  }
-  if (Number.isNaN(minThrow)) {
-    return { error: 'Failed to parse min throw (use a number or a-z).' };
-  }
-  if (Number.isNaN(maxThrow)) {
-    return { error: 'Failed to parse max throw (use a number or a-z).' };
-  }
-  if (minThrow !== null && minThrow < 0) {
-    return { error: 'Min throw must be 0 or more.' };
-  }
-  if (minThrow !== null && minThrow > MAX_VALID_THROW) {
-    return { error: "Min throw must be at most 35 ('z')." };
-  }
-  if (maxThrow !== null && maxThrow > MAX_VALID_THROW) {
-    return { error: "Max throw must be at most 35 ('z')." };
-  }
-  const maxPossibleBalls = maxThrow !== null
-    ? maxThrow * maxMultiplicity * (mode === 'mixed' ? 2 : 1)
-    : Infinity;
-  if (maxThrow !== null && maxPossibleBalls < numBalls) {
-    return {
-      error: `Max throw (${maxThrow}) is too small for ${numBalls} objects with max multiplex ${maxMultiplicity}.`,
-    };
-  }
-  if (minThrow !== null && minThrow > numBalls) {
-    return { error: 'Min throw must be at most the number of objects.' };
-  }
-  if (minThrow !== null && maxThrow !== null && minThrow > maxThrow) {
-    return { error: 'Min throw cannot be larger than max throw.' };
-  }
-  if (mode === 'sync' && minThrow !== null && maxThrow !== null && minThrow === maxThrow && minThrow % 2 === 1) {
-    return { error: 'Pure sync throws are always even, so min and max cannot both be odd.' };
-  }
-  if (mode === 'mixed' && stateFilter === 'ground' && length % 2 === 1 && numBalls > length) {
-    return {
-      error: 'No ground-state mixed pattern exists when objects exceed an odd length (try even length or length \u2265 objects).',
-    };
-  }
-  if (mode === 'async' && stateFilter === 'excited' && length === 1) {
-    return { error: 'Length-1 async patterns are always ground state.' };
-  }
-
-  return { length, numBalls, maxMultiplicity, minThrow, maxThrow, mode, stateFilter };
-}
-
-function hasMixedSyntax(str) {
-  return /[()!xLR]/.test(str);
+function readRawInputs() {
+  return {
+    length: document.getElementById('length').value,
+    numBalls: document.getElementById('num_balls').value,
+    maxMultiplicity: document.getElementById('max_multiplicity').value,
+    minThrow: document.getElementById('min_throw').value,
+    maxThrow: document.getElementById('max_throw').value,
+    mode: document.querySelector('input[name="mode"]:checked').value,
+    stateFilter: document.querySelector('input[name="state"]:checked').value,
+  };
 }
 
 function generateAndRender() {
-  const params = validateInputs();
+  saveSettings();
+  const params = validateParams(readRawInputs());
   if (params.error) {
     showError(params.error);
     return;
   }
 
-  const { length, numBalls, maxMultiplicity, minThrow, maxThrow, mode, stateFilter } = params;
-  const allowZero = minThrow === null || minThrow === 0;
-  const effectiveMaxThrow = maxThrow !== null ? Math.min(maxThrow, MAX_VALID_THROW) : MAX_VALID_THROW;
-  const hasUserConstraints = minThrow !== null || maxThrow !== null;
-
-  let chosenMhn = null;
-  let chosenStr = '';
-  let fallbackMhn = null;
-  let fallbackStr = '';
-
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    let mhn = stateFilter === 'ground'
-      ? randomGroundMhn(length, numBalls, maxMultiplicity, mode, { allowZero, maxThrow: effectiveMaxThrow })
-      : randomMhn(length, numBalls, maxMultiplicity, mode, { allowZero });
-
-    if (!mhn) {
-      continue;
-    }
-
-    const needsSwap = hasUserConstraints || !constraintsSatisfied(mhn, null, effectiveMaxThrow);
-    if (needsSwap) {
-      applyThrowConstraints(mhn, minThrow, effectiveMaxThrow);
-      if (!constraintsSatisfied(mhn, minThrow, effectiveMaxThrow)) {
-        continue;
-      }
-    }
-
-    if (stateFilter === 'ground') {
-      if (needsSwap) {
-        const groundBeat = findGroundStateBeat(mhn, numBalls);
-        if (groundBeat === -1) {
-          continue;
-        }
-        if (groundBeat > 0) {
-          mhn = rotateMhn(mhn, groundBeat);
-        }
-      }
-    } else if (stateFilter === 'excited') {
-      if (isGroundStateMhn(mhn, numBalls)) {
-        continue;
-      }
-    }
-
-    const str = formatMhnPattern(mhn);
-    // In mixed + ground mode, skip rare draws that collapsed to pure async (no !, (), x, L/R).
-    if (mode === 'mixed' && stateFilter === 'ground' && attempt < MAX_ATTEMPTS - 40 && !hasMixedSyntax(str)) {
-      continue;
-    }
-
-    if (!fallbackMhn) {
-      fallbackMhn = mhn;
-      fallbackStr = str;
-    }
-    if (str !== lastPattern) {
-      chosenMhn = mhn;
-      chosenStr = str;
-      break;
-    }
-  }
-
-  if (!chosenMhn && fallbackMhn) {
-    chosenMhn = fallbackMhn;
-    chosenStr = fallbackStr;
-  }
-
-  if (!chosenMhn) {
-    const reason = stateFilter === 'any'
-      ? 'Could not find a pattern matching those min/max throw constraints. Try loosening them.'
-      : `Could not find a ${stateFilter}-state pattern matching those constraints. Try loosening them.`;
-    showError(reason);
+  const result = generatePattern(params, lastPattern);
+  if (result.error) {
+    showError(result.error);
     return;
   }
 
-  pushHistory(chosenMhn, chosenStr);
-  displayPattern(chosenMhn, chosenStr);
+  pushHistory(result.mhn, result.str);
+  displayPattern(result.mhn, result.str);
 }
 
 function initApp() {
-  document.getElementById('length').value = String(randInt(2, 5));
-  document.getElementById('num_balls').value = String(randInt(4, 7));
-  document.getElementById('max_multiplicity').value = String(randInt(1, 3));
+  if (!loadSettings()) {
+    document.getElementById('length').value = String(randInt(2, 5));
+    document.getElementById('num_balls').value = String(randInt(4, 7));
+    document.getElementById('max_multiplicity').value = String(randInt(1, 3));
+  }
+  updateLengthLabel();
 
   let pointerDownOnAnother = false;
   let generatedDuringAnotherClick = false;
@@ -308,11 +250,15 @@ function initApp() {
   }
 
   for (const radio of document.querySelectorAll('input[name="mode"], input[name="state"]')) {
-    radio.addEventListener('change', generateAndRender);
+    radio.addEventListener('change', () => {
+      updateLengthLabel();
+      generateAndRender();
+    });
   }
 
   for (const radio of document.querySelectorAll('input[name="colors"]')) {
     radio.addEventListener('change', () => {
+      saveSettings();
       if (document.getElementById('color_by_orbit').checked) {
         recolorByOrbit();
       } else {
@@ -322,6 +268,7 @@ function initApp() {
   }
 
   document.getElementById('prev').addEventListener('click', goPrev);
+  document.getElementById('next').addEventListener('click', goNext);
   anotherBtn.addEventListener('click', () => {
     pointerDownOnAnother = false;
     if (generatedDuringAnotherClick) {
@@ -355,6 +302,7 @@ function initApp() {
     const val = Number(speedSlider.value);
     speedValue.textContent = String(val);
     setPace(val / 160);
+    saveSettings();
   };
   speedSlider.addEventListener('input', syncSpeed);
   syncSpeed();

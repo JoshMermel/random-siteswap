@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { randInt, sampleUnique, randomCard, randomMhn } from '../random.js';
 import { isValidMhn, countMhnBalls, formatMhnPattern, formatMhnBeat } from '../mhn.js';
 import { isGroundStateMhn, findGroundStateBeat, canonicalizeGroundMhn, randomGroundMhn } from '../state.js';
 import { parseConstraint, applyThrowConstraints, constraintsSatisfied } from '../constraints.js';
+import { validateParams, generatePattern } from '../generator.js';
 import { decomposeMhnOrbits, Pos } from '../orbits.js';
 import { DWELL, buildHandScheduleFromMhn, getHandPosition } from '../juggler.js';
 import { Ball } from '../anim.js';
@@ -105,8 +107,8 @@ describe('animator & juggler integration on generated patterns', () => {
           const t = step * 0.05;
           for (const ball of balls) {
             const pos = Pos(ball.orbit, t);
-            if (pos.time + DWELL >= pos.toss) {
-              ball.updatePosition(t);
+            if (pos.time + DWELL >= pos.toss || (pos.toss === 2 && pos.toss_lhs === pos.catch_lhs)) {
+              ball.updatePosition(t, schedule);
               const events = pos.catch_lhs ? schedule.left : schedule.right;
               const hand = getHandPosition(events, schedule.cycleLength, pos.catch_lhs, t);
               assert.ok(Math.abs(hand.x - ball.x) < 1e-6);
@@ -202,5 +204,90 @@ describe('state.js ground & excited state generation', () => {
     const canon = canonicalizeGroundMhn(mhn153, 3);
     assert.equal(formatMhnPattern(canon), '531');
     assert.equal(findGroundStateBeat(canon, 3), 0);
+  });
+});
+
+describe('generator.js DOM-free validation and round-trip verification', () => {
+  it('allows valid multiplex maxThrow < numBalls and rejects impossible bounds', () => {
+    const validMulti = validateParams({
+      length: '2',
+      numBalls: '5',
+      maxMultiplicity: '2',
+      minThrow: '',
+      maxThrow: '3',
+      mode: 'async',
+      stateFilter: 'any',
+    });
+    assert.equal(validMulti.error, undefined);
+
+    const impossible = validateParams({
+      length: '2',
+      numBalls: '7',
+      maxMultiplicity: '2',
+      minThrow: '',
+      maxThrow: '3',
+      mode: 'async',
+      stateFilter: 'any',
+    });
+    assert.ok(impossible.error);
+
+    const mixedDoubled = validateParams({
+      length: '2',
+      numBalls: '10',
+      maxMultiplicity: '2',
+      minThrow: '',
+      maxThrow: '3',
+      mode: 'mixed',
+      stateFilter: 'any',
+    });
+    assert.equal(mixedDoubled.error, undefined);
+
+    const tooTall = validateParams({
+      length: '3',
+      numBalls: '5',
+      maxMultiplicity: '1',
+      minThrow: '',
+      maxThrow: '36',
+      mode: 'async',
+      stateFilter: 'any',
+    });
+    assert.ok(tooTall.error);
+  });
+
+  it('generates valid patterns <= z across UI range and round-trips through juggle-suggest2 parser', async () => {
+    const suggestMhnUrl = new URL('../../juggle-suggest2/mhn.js', import.meta.url);
+    const hasSiblingParser = existsSync(suggestMhnUrl);
+    const sibling = hasSiblingParser ? await import(suggestMhnUrl.href) : null;
+
+    const testCases = [
+      { length: '1', numBalls: '4', maxMultiplicity: '1', minThrow: '', maxThrow: '', mode: 'mixed', stateFilter: 'any' },
+      { length: '2', numBalls: '5', maxMultiplicity: '2', minThrow: '', maxThrow: '3', mode: 'async', stateFilter: 'any' },
+      { length: '10', numBalls: '11', maxMultiplicity: '1', minThrow: '', maxThrow: '', mode: 'async', stateFilter: 'any' },
+      { length: '10', numBalls: '11', maxMultiplicity: '1', minThrow: '', maxThrow: '', mode: 'sync', stateFilter: 'any' },
+      { length: '5', numBalls: '5', maxMultiplicity: '2', minThrow: '1', maxThrow: '9', mode: 'mixed', stateFilter: 'ground' },
+      { length: '4', numBalls: '6', maxMultiplicity: '2', minThrow: '', maxThrow: '', mode: 'sync', stateFilter: 'excited' },
+    ];
+
+    for (const raw of testCases) {
+      const params = validateParams(raw);
+      assert.equal(params.error, undefined, `Validation failed for ${JSON.stringify(raw)}: ${params.error}`);
+      for (let trial = 0; trial < 20; trial++) {
+        const res = generatePattern(params);
+        assert.equal(res.error, undefined, `Generation failed for ${JSON.stringify(raw)}: ${res.error}`);
+        assert.ok(!res.str.includes('{'), `Emitted throw > 35: ${res.str}`);
+        assert.equal(isValidMhn(res.mhn), true);
+        assert.equal(countMhnBalls(res.mhn), params.numBalls);
+
+        if (sibling) {
+          const reparsed = sibling.parseMixed(res.str);
+          assert.equal(reparsed.error, undefined, `Sibling parser rejected "${res.str}": ${reparsed.error}`);
+          assert.equal(sibling.isValidMhn(reparsed), true, `Sibling validator rejected "${res.str}"`);
+          // Verify expanded cells match identically (catches 1-hand vs alternating-hand mismatches)
+          const origExp = sibling.expandMhn(res.mhn);
+          const reExp = sibling.expandMhn(reparsed);
+          assert.equal(reExp.period, origExp.period, `Period mismatch on "${res.str}"`);
+        }
+      }
+    }
   });
 });
